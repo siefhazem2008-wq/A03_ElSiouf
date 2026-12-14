@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rehabilitation Force Trainer - EL Siouf (Task A03)</title>
+  <style>
+    * { box-sizing: border-box; font-family: Segoe UI, Tahoma, Geneva, Verdana, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; padding: 24px; }
+    .container { max-width: 1050px; margin: 0 auto; }
+    .header { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 18px 22px; margin-bottom: 18px; }
+    .header h1 { margin: 0 0 6px; font-size: 22px; color: #38bdf8; }
+    .meta { color: #94a3b8; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: 320px 1fr; gap: 18px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 18px; }
+    .card h2 { margin: 0 0 14px; font-size: 16px; color: #f8fafc; }
+    label { display: block; font-size: 13px; color: #cbd5e1; margin: 10px 0 5px; }
+    input[type="number"] {
+      width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #475569;
+      background: #0f172a; color: #f8fafc; font-size: 14px;
+    }
+    .attempts-list { margin-top: 12px; max-height: 260px; overflow-y: auto; padding-right: 4px; }
+    .attempt-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .attempt-row span { width: 78px; font-size: 13px; color: #cbd5e1; }
+    .attempt-row input { flex: 1; }
+    .btn {
+      margin-top: 10px; width: 100%; padding: 9px 12px; border: none; border-radius: 8px;
+      background: #0284c7; color: #fff; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { background: #0369a1; }
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+    @media (max-width: 600px) { .summary { grid-template-columns: 1fr; } }
+    .stat { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
+    .stat .k { font-size: 12px; color: #94a3b8; }
+    .stat .v { font-size: 18px; font-weight: 700; margin-top: 4px; color: #38bdf8; }
+    canvas { width: 100%; height: 340px; background: #0f172a; border-radius: 10px; border: 1px solid #334155; display: block; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+    th, td { border-bottom: 1px solid #334155; padding: 8px 10px; text-align: left; }
+    th { color: #94a3b8; font-weight: 600; }
+    .weak { color: #fbbf24; font-weight: 700; }
+    .strong { color: #f87171; font-weight: 700; }
+    .target { color: #4ade80; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Rehabilitation Force Trainer — Dynamic Visualizer</h1>
+      <div class="meta">Team: EL Siouf | Task ID: A03 | Instructor: Eng. Eslam Ahmed</div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Session Parameters</h2>
+        <label for="targetInput">Target Force (N)</label>
+        <input id="targetInput" type="number" step="0.5" value="40" />
+
+        <label for="tolInput">Allowed Tolerance (N, &gt;= 0)</label>
+        <input id="tolInput" type="number" step="0.5" min="0" value="5" />
+
+        <label for="countInput">Number of Attempts (n &gt;= 1)</label>
+        <input id="countInput" type="number" min="1" max="20" value="5" />
+
+        <div id="attemptsContainer" class="attempts-list"></div>
+        <button class="btn" id="resetSampleBtn" type="button">Reset Sample Values</button>
+      </div>
+
+      <div class="card">
+        <h2>Live Force &amp; Tolerance Visualization</h2>
+        <canvas id="forceChart" width="660" height="340"></canvas>
+
+        <div class="summary">
+          <div class="stat">
+            <div class="k">Average Force</div>
+            <div class="v" id="avgForceVal">0.00 N</div>
+          </div>
+          <div class="stat">
+            <div class="k">On-Target Rate</div>
+            <div class="v" id="onTargetRateVal">0.0%</div>
+          </div>
+          <div class="stat">
+            <div class="k">Best Attempt</div>
+            <div class="v" id="bestAttemptVal">#1 (0.00 N)</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Force (N)</th>
+              <th>Deviation (N)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const sampleForces = [32, 38.5, 47, 39.5, 41];
+    let forces = [...sampleForces];
+
+    const targetInput = document.getElementById("targetInput");
+    const tolInput = document.getElementById("tolInput");
+    const countInput = document.getElementById("countInput");
+    const attemptsContainer = document.getElementById("attemptsContainer");
+    const resetSampleBtn = document.getElementById("resetSampleBtn");
+    const canvas = document.getElementById("forceChart");
+    const ctx = canvas.getContext("2d");
+
+    function calcDeviation(force, target) {
+      let d = force - target;
+      if (d < 0) d = -d;
+      return d;
+    }
+
+    function evaluateAttempt(force, target, tolerance) {
+      if (force < target - tolerance) return -1;
+      if (force > target + tolerance) return 1;
+      return 0;
+    }
+
+    function buildAttemptInputs() {
+      let n = parseInt(countInput.value, 10);
+      if (isNaN(n) || n < 1) {
+        n = 1;
+        countInput.value = 1;
+      }
+      while (forces.length < n) {
+        forces.push(parseFloat(targetInput.value) || 40);
+      }
+      if (forces.length > n) {
+        forces = forces.slice(0, n);
+      }
+
+      attemptsContainer.innerHTML = "";
+      for (let i = 0; i < n; i++) {
+        const row = document.createElement("div");
+        row.className = "attempt-row";
+        row.innerHTML = `
+          <span>Attempt ${i + 1}:</span>
+          <input type="number" step="0.5" value="${forces[i]}" data-idx="${i}" />
+        `;
+        const inp = row.querySelector("input");
+        inp.addEventListener("input", (e) => {
+          const idx = parseInt(e.target.dataset.idx, 10);
+          forces[idx] = parseFloat(e.target.value) || 0;
+          renderAll();
+        });
+        attemptsContainer.appendChild(row);
+      }
+    }
+
+    function renderAll() {
+      const target = parseFloat(targetInput.value) || 0;
+      let tolerance = parseFloat(tolInput.value);
+      if (isNaN(tolerance) || tolerance < 0) {
+        tolerance = 0;
+        tolInput.value = 0;
+      }
+
+      const n = forces.length;
+      let sumForce = 0;
+      let onTargetCount = 0;
+      let bestDev = 0;
+      let bestAttempt = 1;
+
+      const rowsData = [];
+      for (let i = 0; i < n; i++) {
+        const force = forces[i];
+        const dev = calcDeviation(force, target);
+        const status = evaluateAttempt(force, target, tolerance);
+        sumForce += force;
+        if (status === 0) onTargetCount++;
+        if (i === 0 || dev < bestDev) {
+          bestDev = dev;
+          bestAttempt = i + 1;
+        }
+        rowsData.push({ idx: i + 1, force, dev, status });
+      }
+
+      const avgForce = n > 0 ? sumForce / n : 0;
+      const onTargetPct = n > 0 ? (onTargetCount / n) * 100 : 0;
+
+      document.getElementById("avgForceVal").textContent = `${avgForce.toFixed(2)} N`;
+      document.getElementById("onTargetRateVal").textContent = `${onTargetPct.toFixed(1)}%`;
+      document.getElementById("bestAttemptVal").textContent = `#${bestAttempt} (${bestDev.toFixed(2)} N)`;
+
+      const tbody = document.getElementById("resultsBody");
+      tbody.innerHTML = rowsData.map(r => {
+        const label = r.status === -1 ? "TOO WEAK" : r.status === 1 ? "TOO STRONG" : "ON TARGET";
+        const cls = r.status === -1 ? "weak" : r.status === 1 ? "strong" : "target";
+        return `
+          <tr>
+            <td>Attempt ${r.idx}</td>
+            <td>${r.force.toFixed(2)}</td>
+            <td>${r.dev.toFixed(2)}</td>
+            <td class="${cls}">${label}</td>
+          </tr>
+        `;
+      }).join("");
+
+      drawChart(rowsData, target, tolerance, bestAttempt);
+    }
+
+    function drawChart(rowsData, target, tolerance, bestAttempt) {
+      const padL = 50, padR = 20, padT = 24, padB = 42;
+      const w = canvas.width;
+      const h = canvas.height;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const lowBound = target - tolerance;
+      const highBound = target + tolerance;
+      let maxVal = Math.max(target + tolerance + 5, 10);
+      let minVal = Math.min(target - tolerance - 5, 0);
+      for (const r of rowsData) {
+        if (r.force > maxVal) maxVal = r.force + 4;
+        if (r.force < minVal) minVal = r.force - 4;
+      }
+      if (maxVal === minVal) maxVal += 10;
+
+      const toY = (val) => padT + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
+
+      // Safe zone band
+      const yHigh = toY(highBound);
+      const yLow = toY(lowBound);
+      ctx.fillStyle = "rgba(74, 222, 128, 0.14)";
+      ctx.fillRect(padL, Math.min(yHigh, yLow), plotW, Math.abs(yLow - yHigh));
+
+      // Target & tolerance lines
+      const drawRefLine = (val, color, dash, text) => {
+        const y = toY(val);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.setLineDash(dash);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.font = "11px Segoe UI";
+        ctx.fillText(`${text} (${val.toFixed(1)} N)`, padL + 6, y - 4);
+        ctx.restore();
+      };
+
+      drawRefLine(highBound, "#4ade80", [5, 4], "Upper");
+      drawRefLine(target, "#38bdf8", [], "Target");
+      drawRefLine(lowBound, "#fbbf24", [5, 4], "Lower");
+
+      // Axes
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, padT);
+      ctx.lineTo(padL, h - padB);
+      ctx.lineTo(w - padR, h - padB);
+      ctx.stroke();
+
+      // Bars
+      const n = rowsData.length;
+      const slotW = plotW / Math.max(n, 1);
+      const barW = Math.min(44, slotW * 0.55);
+
+      rowsData.forEach((r, idx) => {
+        const x = padL + idx * slotW + (slotW - barW) / 2;
+        const yZero = toY(Math.max(0, minVal));
+        const yForce = toY(r.force);
+        const top = Math.min(yZero, yForce);
+        const barH = Math.max(2, Math.abs(yForce - yZero));
+
+        ctx.fillStyle = r.status === 0 ? "#22c55e" : (r.status === -1 ? "#f59e0b" : "#ef4444");
+        ctx.fillRect(x, top, barW, barH);
+
+        if (r.idx === bestAttempt) {
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x - 2, top - 2, barW + 4, barH + 4);
+        }
+
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "11px Segoe UI";
+        ctx.textAlign = "center";
+        ctx.fillText(`#${r.idx}`, x + barW / 2, h - padB + 16);
+        ctx.fillText(`${r.force}`, x + barW / 2, top - 6);
+      });
+    }
+
+    targetInput.addEventListener("input", renderAll);
+    tolInput.addEventListener("input", renderAll);
+    countInput.addEventListener("input", () => {
+      buildAttemptInputs();
+      renderAll();
+    });
+    resetSampleBtn.addEventListener("click", () => {
+      forces = [...sampleForces];
+      targetInput.value = 40;
+      tolInput.value = 5;
+      countInput.value = sampleForces.length;
+      buildAttemptInputs();
+      renderAll();
+    });
+
+    buildAttemptInputs();
+    renderAll();
+  </script>
+</body>
+</html>
